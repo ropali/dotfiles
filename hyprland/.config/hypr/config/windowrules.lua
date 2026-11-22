@@ -145,10 +145,3 @@ hl.on("window.open", function(w)
     end
 end)
 
--- Open terminal on workspace 2
-hl.on("window.open", function(w)
-    local class = string.lower(w.class or "")
-    if class == "ghostty" or class == "kitty" then
-        hl.dispatch(hl.dsp.window.move({ workspace = "2", follow = false }))
-    end
-end)
