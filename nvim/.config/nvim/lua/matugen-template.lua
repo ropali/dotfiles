@@ -20,7 +20,10 @@ function M.setup()
     base0C = "{{colors.tertiary_fixed_dim.default.hex}}", -- Regex, Escape Chars
     base0D = "{{colors.primary_fixed_dim.default.hex}}", -- Functions, Methods
     base0E = "{{colors.secondary_fixed_dim.default.hex}}", -- Keywords, Storage
-    base0F = "{{colors.error_container.default.hex}}", -- Deprecated, Embedded Tags
+    -- base16-nvim maps base0F to Delimiter/TSPunctDelimiter (and SpecialChar),
+    -- so it must be readable: error_container here is nearly invisible against
+    -- the background, which made `:`, `=>`, `,` etc. hard to see.
+    base0F = "{{colors.on_surface_variant.default.hex}}", -- Delimiters, special chars
   }, {
     -- base16 defaults Telescope to "borderless" (border fg == bg, so the
     -- picker outline is invisible). Keep real borders.

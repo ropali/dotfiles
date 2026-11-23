@@ -27,7 +27,7 @@
 
 set -euo pipefail
 
-VERSION="0.3.0"
+VERSION="0.3.1"
 
 # Project directory (resolves symlinks, so ~/.local/bin/herdr-compose works).
 SCRIPT_PATH="$(readlink -f "${BASH_SOURCE[0]}" 2>/dev/null || printf '%s' "${BASH_SOURCE[0]}")"
@@ -82,6 +82,14 @@ start flags:
 
 On a cold start, `start` archives session.json first, so Herdr does not
 restore the previous session layout.
+
+Workspace reuse:
+  When Herdr is already running and its focused workspace (or its only
+  workspace) is just an idle shell, the first layout workspace takes it over
+  (rename + fresh tab) instead of creating a new workspace after it. That way
+  the layout starts at workspace 1 and no empty shell is left in front.
+  Workspaces that contain running programs or extra tabs/panes are never
+  touched, and nothing is reused when applying from inside a Herdr pane.
 
 Environment:
   HERDR_COMPOSE_CONFIG   Layout file to use (same as HERDR_LAYOUT_CONFIG)
@@ -423,7 +431,8 @@ apply_pane() {
 
 apply_tab() {
   local tab_json="$1" tab_idx="$2" ws_json="$3" ws_id="$4" initial_tab_id="$5" initial_root_pane="$6"
-  local label tab_cwd first_pane_cwd ws_root effective_cwd tab_id root_pane pane_count i pname
+  local close_tab="${7:-}" extra_env="${8:-}"
+  local label tab_cwd first_pane_cwd ws_root effective_cwd tab_id root_pane pane_count i pname tab_env
 
   label="$(jq -r '.label // .name // empty' <<<"$tab_json")"
   tab_cwd="$(jq -r '.cwd // empty' <<<"$tab_json")"
@@ -431,7 +440,13 @@ apply_tab() {
   ws_root="$(jq -r '.root // empty' <<<"$ws_json")"
   effective_cwd="${first_pane_cwd:-${tab_cwd:-$ws_root}}"
 
-  if [ "$tab_idx" -eq 0 ]; then
+  if [ -n "$extra_env" ]; then
+    tab_env="$(jq -c --argjson extra "$extra_env" '(.env // {}) + $extra' <<<"$tab_json")"
+  else
+    tab_env="$(jq -c '.env // {}' <<<"$tab_json")"
+  fi
+
+  if [ "$tab_idx" -eq 0 ] && [ -n "$initial_tab_id" ]; then
     tab_id="$initial_tab_id"
     root_pane="$initial_root_pane"
     if [ -n "$label" ]; then
@@ -444,7 +459,7 @@ apply_tab() {
     local kv
     while IFS= read -r kv; do
       [ -n "$kv" ] && tab_args+=(--env "$kv")
-    done < <(env_pairs "$(jq -c '.env // {}' <<<"$tab_json")")
+    done < <(env_pairs "$tab_env")
 
     if [ "$DRY_RUN" = "1" ]; then
       run_herdr "${tab_args[@]}"
@@ -454,6 +469,15 @@ apply_tab() {
       res="$(herdr "${tab_args[@]}")" || die "Failed to create tab"
       root_pane="$(jq -r '.result.root_pane.pane_id // empty' <<<"$res")"
       [ -n "$root_pane" ] || die "Could not read root pane from herdr response"
+    fi
+
+    # Reused workspace: the layout's first tab replaces the pristine default tab.
+    if [ -n "$close_tab" ]; then
+      if [ "$DRY_RUN" = "1" ]; then
+        run_herdr tab close "$close_tab"
+      else
+        run_herdr_quiet tab close "$close_tab" || true
+      fi
     fi
   fi
 
@@ -470,8 +494,8 @@ apply_tab() {
 }
 
 apply_workspace() {
-  local ws_json="$1" ws_idx="$2"
-  local name root focus ws_cwd ws_id tab_id root_pane tab_count t
+  local ws_json="$1" ws_idx="$2" adopt_ws="${3:-}"
+  local name root focus ws_cwd ws_id tab_id root_pane tab_count t old_tab ws_env_json
 
   ws_json="$(normalize_ws_json <<<"$ws_json")"
   name="$(jq -r '.name // .workspace // .label // empty' <<<"$ws_json")"
@@ -479,43 +503,118 @@ apply_workspace() {
   root="$(jq -r '.root // empty' <<<"$ws_json")"
   focus="$(jq -r '.focus // false' <<<"$ws_json")"
   ws_cwd="$(jq -r '.tabs[0].panes[0].cwd // .tabs[0].cwd // .root // empty' <<<"$ws_json" 2>/dev/null || true)"
+  ws_env_json="$(jq -c '.env // {}' <<<"$ws_json")"
+  old_tab=""
 
-  local -a ws_args=(workspace create --label "$name")
-  [ -n "$ws_cwd" ] && ws_args+=(--cwd "$(expand_path "$ws_cwd")")
-  if [ "$focus" = "true" ]; then ws_args+=(--focus); else ws_args+=(--no-focus); fi
-  local kv
-  while IFS= read -r kv; do
-    [ -n "$kv" ] && ws_args+=(--env "$kv")
-  done < <(env_pairs "$(jq -c '.env // {}' <<<"$ws_json")")
-
-  if [ "$DRY_RUN" = "1" ]; then
-    run_herdr "${ws_args[@]}"
-    ws_id="w${ws_idx}"
-    tab_id="${ws_id}:t1"
-    root_pane="${ws_id}:p1"
+  if [ -n "$adopt_ws" ]; then
+    # Reuse a workspace that only holds an idle shell: rename it and let the
+    # first layout tab replace the pristine default tab. This keeps the layout
+    # starting at workspace 1 instead of leaving an empty shell in front of it.
+    ws_id="$adopt_ws"
+    tab_id=""
+    root_pane=""
+    if [ "$DRY_RUN" = "1" ]; then
+      run_herdr workspace rename "$ws_id" "$name"
+      old_tab="${ws_id}:t1"
+    else
+      run_herdr_quiet workspace rename "$ws_id" "$name" || die "Failed to reuse workspace $ws_id"
+      old_tab="$(herdr tab list --workspace "$ws_id" | jq -r '.result.tabs[0].tab_id // empty')"
+      [ -n "$old_tab" ] || die "Could not read the existing tab of workspace $ws_id"
+    fi
+    if [ "$focus" = "true" ]; then
+      run_herdr_quiet workspace focus "$ws_id" || true
+    fi
   else
-    local res
-    res="$(herdr "${ws_args[@]}")" || die "Failed to create workspace '$name'"
-    ws_id="$(jq -r '.result.workspace.workspace_id // empty' <<<"$res")"
-    tab_id="$(jq -r '.result.tab.tab_id // empty' <<<"$res")"
-    root_pane="$(jq -r '.result.root_pane.pane_id // empty' <<<"$res")"
-    [ -n "$ws_id" ] && [ -n "$root_pane" ] || die "Could not parse workspace response from herdr"
+    local -a ws_args=(workspace create --label "$name")
+    [ -n "$ws_cwd" ] && ws_args+=(--cwd "$(expand_path "$ws_cwd")")
+    if [ "$focus" = "true" ]; then ws_args+=(--focus); else ws_args+=(--no-focus); fi
+    local kv
+    while IFS= read -r kv; do
+      [ -n "$kv" ] && ws_args+=(--env "$kv")
+    done < <(env_pairs "$ws_env_json")
+
+    if [ "$DRY_RUN" = "1" ]; then
+      run_herdr "${ws_args[@]}"
+      ws_id="w${ws_idx}"
+      tab_id="${ws_id}:t1"
+      root_pane="${ws_id}:p1"
+    else
+      local res
+      res="$(herdr "${ws_args[@]}")" || die "Failed to create workspace '$name'"
+      ws_id="$(jq -r '.result.workspace.workspace_id // empty' <<<"$res")"
+      tab_id="$(jq -r '.result.tab.tab_id // empty' <<<"$res")"
+      root_pane="$(jq -r '.result.root_pane.pane_id // empty' <<<"$res")"
+      [ -n "$ws_id" ] && [ -n "$root_pane" ] || die "Could not parse workspace response from herdr"
+    fi
   fi
 
   tab_count="$(jq '.tabs | length' <<<"$ws_json" 2>/dev/null || printf 0)"
   for ((t = 0; t < tab_count; t++)); do
-    apply_tab "$(jq -c ".tabs[$t]" <<<"$ws_json")" "$t" "$ws_json" "$ws_id" "$tab_id" "$root_pane"
+    # A reused workspace cannot take --env itself, so fold its env into the
+    # first tab, which is the tab that replaces the pristine default tab.
+    local tab_extra_env=""
+    if [ -n "$adopt_ws" ] && [ "$t" -eq 0 ]; then
+      tab_extra_env="$ws_env_json"
+    fi
+    apply_tab "$(jq -c ".tabs[$t]" <<<"$ws_json")" "$t" "$ws_json" "$ws_id" \
+      "$tab_id" "$root_pane" "$([ "$t" -eq 0 ] && printf '%s' "$old_tab")" "$tab_extra_env"
   done
 }
 
+# A "pristine" workspace is one Herdr opened for us that nobody uses yet: one
+# tab, one pane and nothing running in it but the shell. Returns its id, or
+# nothing when there is no such workspace (or when the answer is uncertain).
+# Only the focused workspace is considered, plus the sole workspace if there
+# is just one, so applying a layout never takes over a workspace with work in
+# it.
+pristine_workspace_id() {
+  local list count id tabs panes pane info shell_pid
+  command -v herdr >/dev/null 2>&1 || return 0
+  # Do not auto-start a server just to look for a workspace to reuse.
+  server_running || return 0
+  list="$(herdr workspace list 2>/dev/null)" || return 0
+  count="$(jq -r '.result.workspaces | length' <<<"$list" 2>/dev/null || printf 0)"
+  [ "${count:-0}" -ge 1 ] || return 0
+
+  id="$(jq -r '[.result.workspaces[] | select(.focused)][0].workspace_id // empty' <<<"$list")"
+  if [ -z "$id" ] && [ "$count" -eq 1 ]; then
+    id="$(jq -r '.result.workspaces[0].workspace_id // empty' <<<"$list")"
+  fi
+  [ -n "$id" ] || return 0
+
+  tabs="$(jq -r --arg id "$id" '.result.workspaces[] | select(.workspace_id == $id) | .tab_count' <<<"$list")"
+  panes="$(jq -r --arg id "$id" '.result.workspaces[] | select(.workspace_id == $id) | .pane_count' <<<"$list")"
+  [ "$tabs" = "1" ] && [ "$panes" = "1" ] || return 0
+
+  pane="$(herdr pane list --workspace "$id" 2>/dev/null | jq -r '.result.panes[0].pane_id // empty')" || return 0
+  [ -n "$pane" ] || return 0
+
+  # Older herdr builds lack process-info; do not guess in that case.
+  info="$(herdr pane process-info --pane "$pane" 2>/dev/null)" || return 0
+  shell_pid="$(jq -r '.result.process_info.shell_pid // empty' <<<"$info" 2>/dev/null || true)"
+  [ -n "$shell_pid" ] || return 0
+  jq -e --arg sp "$shell_pid" \
+    '((.result.process_info.foreground_processes // []) | map(.pid)) == [($sp | tonumber)]' \
+    <<<"$info" >/dev/null 2>&1 || return 0
+
+  printf '%s' "$id"
+}
+
 apply_layout_json() {
-  local json="$1" ws_count w
+  local json="$1" ws_count w adopt=""
   if [ "$DRY_RUN" != "1" ] && ! command -v herdr >/dev/null 2>&1; then
     die "herdr is not installed or not in PATH."
   fi
+  # Never adopt the workspace we are running in: inside Herdr the current
+  # workspace is the user's shell, and closing its tab would kill the session.
+  if [ "${HERDR_ENV:-}" != "1" ]; then
+    adopt="$(pristine_workspace_id)"
+  fi
   ws_count="$(jq '.workspaces | length' <<<"$json")"
   for ((w = 0; w < ws_count; w++)); do
-    apply_workspace "$(jq -c ".workspaces[$w]" <<<"$json")" "$((w + 1))"
+    local adopt_arg=""
+    [ "$w" -eq 0 ] && adopt_arg="$adopt"
+    apply_workspace "$(jq -c ".workspaces[$w]" <<<"$json")" "$((w + 1))" "$adopt_arg"
   done
 }
 

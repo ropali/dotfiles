@@ -125,6 +125,13 @@ the server starts. `herdr-compose start` avoids that stale layout:
   layout and attaches.
 - **Server running:** it just applies the layout. Add `--fresh` to close the
   existing workspaces first (this ends their processes).
+- **Server running with an idle workspace:** if the focused workspace (or the
+  only workspace) is a single pane running nothing but a shell, the first
+  layout workspace takes it over: the workspace is renamed, its default tab is
+  replaced by the layout's first tab, and everything else is applied as usual.
+  The layout then starts at workspace 1 instead of leaving an empty shell in
+  front of it. Workspaces with running programs or extra tabs/panes are never
+  reused, and nothing is reused when applying from inside a Herdr pane.
 - `--no-attach` prepares everything without attaching (login autostart).
 - `--if-needed` does nothing when the server is already running, so restarting
   Hyprland without logging out does not duplicate the layout.

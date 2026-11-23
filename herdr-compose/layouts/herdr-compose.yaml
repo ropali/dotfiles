@@ -1,18 +1,53 @@
-# Multi-workspace, multi-tab layout example
-
 workspaces:
-  - name: crabbase 
+  - name: crabbase
     root: ~/Workspace/crabbase/
     focus: true
     tabs:
       - label: editor
         panes:
           - name: editor
-            command: ide --ai opencode .
+            command: nvim .
             focus: true
+
+          - name: opencode
+            direction: right
+            size: 30%
+            from: editor
+            command: opencode .
+
+          - name: terminal
+            direction: down
+            size: 25%
+            from: editor
+            command: make admin
 
       - label: fe-watcher
         panes:
-            - name: fe-watcher
-              cwd: ~/Workspace/crabbase/
-              command: make watch-fe
+          - name: fe-watcher
+            cwd: ~/Workspace/crabbase/
+            command: make watch-fe
+
+  - name: dotfiles
+    root: ~/dotfiles/
+    tabs:
+      - label: shell
+        panes:
+          - name: dotfiles
+            cwd: ~/dotfiles/
+            command: ide .
+
+  - name: content
+    root: ~/Workspace/Content/
+    tabs:
+      - label: explore
+        panes:
+          - name: opencode
+            cwd: ~/Workspace/Content/
+            command: opencode .
+            focus: true
+
+          - name: yazi
+            direction: right
+            size: 50%
+            from: opencode
+            command: yazi .
