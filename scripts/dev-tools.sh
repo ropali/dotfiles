@@ -202,6 +202,19 @@ install_rust() {
   fi
 
   export PATH="$HOME/.cargo/bin:$PATH"
+
+  # rustup's default profile ships no rust-analyzer, and ~/.cargo/bin/rust-analyzer
+  # is only a rustup proxy: without the component it dies with "Unknown binary
+  # 'rust-analyzer'", which rustaceanvim surfaces as "client exited".
+  if ! rustup component list --installed 2>/dev/null | grep -q '^rust-analyzer-'; then
+    print_item "Installing rust-analyzer component..."
+    if rustup component add rust-analyzer; then
+      print_success "rust-analyzer installed"
+    else
+      print_error "rust-analyzer component failed to install"
+    fi
+  fi
+
   install_bash_env rust "$(cat <<'EOF'
 # Rust
 [ -f "$HOME/.cargo/env" ] && . "$HOME/.cargo/env"

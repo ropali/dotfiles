@@ -27,6 +27,25 @@ workspaces:
             cwd: ~/Workspace/crabbase/
             command: make watch-fe
 
+      - label: database
+        panes:
+          - name: database
+            cwd: ~/Workspace/crabbase
+            command: vi-sql -n crabbase
+
+          - name: logs_db
+            direction: down
+            from: database
+            size: 50%
+            command: vi-sql -n cb_logs
+
+
+      - label: cb-website
+        panes:
+          - name: cb-website
+            cwd: ~/Workspace/crabbase-website/
+            command: ide --ai opencode .
+
   - name: dotfiles
     root: ~/dotfiles/
     tabs:

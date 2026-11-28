@@ -238,6 +238,15 @@ pane_gaps = true
 
 # Background notification popup delivery
 show_agent_labels_on_pane_borders = false
+
+# Show the state word (idle/working/blocked/done) next to the state icon in the
+# expanded sidebar, so the status is readable instead of only a colored dot.
+[ui.sidebar.agents]
+rows = [["state_icon", "state_text", "workspace", "tab"], ["agent"]]
+
+[ui.sidebar.spaces]
+rows = [["state_icon", "state_text", "workspace"], ["branch", "git_status"]]
+
 [ui.toast]
 # off = disable pop-up notifications
 # herdr = show in-app toasts
@@ -347,22 +356,22 @@ command = "layouts.resize-right"
 description = "resize pane left"
 
 [theme.custom]
-accent = "#7a88cf"
+accent = "#eba0ac"
 panel_bg = "reset"
 sidebar_bg = "reset"
-active_row_bg = "#343957"
-selection_bg = "#3b4264"
-surface0 = "#343957"
-surface1 = "#3b4264"
-surface_dim = "#171b28"
-overlay0 = "#646b95"
-overlay1 = "#c0caf5"
-text = "#a9b1d6"
-subtext0 = "#c0caf5"
-mauve = "#d7729f"
-green = "#9cd58a"
-yellow = "#e6c384"
-red = "#f7768e"
-blue = "#7a88cf"
-teal = "#7bb0c0"
-peach = "#f79f76"
+active_row_bg = "#3a3b50"
+selection_bg = "#42435c"
+surface0 = "#3a3b50"
+surface1 = "#42435c"
+surface_dim = "#161622"
+overlay0 = "#6c7086"
+overlay1 = "#a6adc8"
+text = "#cdd6f4"
+subtext0 = "#a6adc8"
+mauve = "#f5c2e7"
+green = "#a6e3a1"
+yellow = "#f9e2af"
+red = "#f38ba8"
+blue = "#89b4fa"
+teal = "#94e2d5"
+peach = "#f3a28b"

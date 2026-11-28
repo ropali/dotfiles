@@ -127,7 +127,9 @@ hl.bind("XF86MonBrightnessDown", hl.dsp.exec_cmd(noctCall .. "brightness-down"),
 hl.bind(mainMod .. " + P", hl.dsp.window.pseudo())
 
 -- Screen Capture
+-- This keyboard has no Print key: F1 starts an interactive region capture.
 hl.bind(mainMod .. " + SHIFT + P", hl.dsp.exec_cmd("hyprpicker -a -n"))
+hl.bind("F1",                      hl.dsp.exec_cmd(noctCall .. "screenshot-region"))
 hl.bind("Print",                   hl.dsp.exec_cmd(noctCall .. "annotate"))
 hl.bind(mainMod .. " + Print",     hl.dsp.exec_cmd(noctCall .. "screenshot-fullscreen"))
 

@@ -1,9 +1,13 @@
 #!/bin/bash
-# herdr-ide: Open an IDE layout as a new tab in the current Herdr workspace
+# herdr-ide: Build an IDE layout (nvim + agent + shell) in the current Herdr tab
 # Usage: ide [--ai <command>] [directory]
 # Example: ide .
 #          ide ~/projects/myapp
 #          ide --ai codex .
+#
+# Inside a Herdr pane the layout splits the calling pane, so it lands in the tab
+# where it was run. Outside Herdr it opens a new tab in the focused workspace
+# and attaches a client to show it.
 
 INSTALL_BIN="$HOME/.local/bin"
 INSTALL_TARGET="$INSTALL_BIN/ide"
@@ -69,7 +73,14 @@ if [ -z "$tab_name" ] || [ "$tab_name" = "/" ]; then
   tab_name="editor"
 fi
 
-for bin in herdr jq; do
+# Are we running in a Herdr-managed pane? Then reuse its tab instead of
+# creating a new one, so the layout appears where the command was run.
+inside_herdr=0
+if [ "${HERDR_ENV:-}" = "1" ] && [ -n "${HERDR_PANE_ID:-}" ]; then
+  inside_herdr=1
+fi
+
+for bin in herdr jq nvim; do
   if ! command -v "$bin" >/dev/null 2>&1; then
     echo "Error: $bin not found in PATH" >&2
     exit 1
@@ -83,7 +94,7 @@ fi
 
 # Current workspace: inherited env when run from inside a Herdr pane,
 # otherwise the server's focused workspace.
-if [ -n "${HERDR_WORKSPACE_ID:-}" ]; then
+if [ "$inside_herdr" -eq 1 ]; then
   ws_id="$HERDR_WORKSPACE_ID"
 else
   ws_id="$(herdr workspace list 2>/dev/null | jq -r '.result.workspaces[] | select(.focused) | .workspace_id' | head -n1)"
@@ -99,23 +110,34 @@ quote() {
 }
 
 if [ "$dry_run" -eq 1 ]; then
-  echo "[DRY-RUN] herdr tab create --workspace $ws_id --cwd $(quote "$target_dir") --label $(quote "$tab_name") --focus"
-  echo "[DRY-RUN] herdr pane split <root-pane> --direction right --ratio 0.7 --cwd $(quote "$target_dir") --no-focus"
-  echo "[DRY-RUN] herdr pane split <root-pane> --direction down --ratio 0.75 --cwd $(quote "$target_dir") --no-focus"
-  echo "[DRY-RUN] herdr pane run <root-pane> 'nvim .'"
-  echo "[DRY-RUN] herdr pane run <agent-pane> $(quote "$assistant_cmd .")"
+  if [ "$inside_herdr" -eq 1 ]; then
+    echo "[DRY-RUN] herdr pane split $(quote "$HERDR_PANE_ID") --direction right --ratio 0.7 --cwd $(quote "$target_dir") --no-focus"
+    echo "[DRY-RUN] herdr pane split $(quote "$HERDR_PANE_ID") --direction down --ratio 0.75 --cwd $(quote "$target_dir") --no-focus"
+    echo "[DRY-RUN] herdr pane run <agent-pane> $(quote "$assistant_cmd .")"
+    echo "[DRY-RUN] cd $(quote "$target_dir") && exec nvim ."
+  else
+    echo "[DRY-RUN] herdr tab create --workspace $ws_id --cwd $(quote "$target_dir") --label $(quote "$tab_name") --focus"
+    echo "[DRY-RUN] herdr pane split <root-pane> --direction right --ratio 0.7 --cwd $(quote "$target_dir") --no-focus"
+    echo "[DRY-RUN] herdr pane split <root-pane> --direction down --ratio 0.75 --cwd $(quote "$target_dir") --no-focus"
+    echo "[DRY-RUN] herdr pane run <root-pane> 'nvim .'"
+    echo "[DRY-RUN] herdr pane run <agent-pane> $(quote "$assistant_cmd .")"
+  fi
   exit 0
 fi
 
-tab_res="$(herdr tab create --workspace "$ws_id" --cwd "$target_dir" --label "$tab_name" --focus)" || {
-  echo "Error: failed to create tab in workspace $ws_id" >&2
-  exit 1
-}
+if [ "$inside_herdr" -eq 1 ]; then
+  root_pane="$HERDR_PANE_ID"
+else
+  tab_res="$(herdr tab create --workspace "$ws_id" --cwd "$target_dir" --label "$tab_name" --focus)" || {
+    echo "Error: failed to create tab in workspace $ws_id" >&2
+    exit 1
+  }
 
-root_pane="$(jq -r '.result.root_pane.pane_id // empty' <<<"$tab_res")"
-if [ -z "$root_pane" ]; then
-  echo "Error: could not read root pane from Herdr response" >&2
-  exit 1
+  root_pane="$(jq -r '.result.root_pane.pane_id // empty' <<<"$tab_res")"
+  if [ -z "$root_pane" ]; then
+    echo "Error: could not read root pane from Herdr response" >&2
+    exit 1
+  fi
 fi
 
 agent_pane="$(
@@ -143,8 +165,15 @@ run_in_pane() {
   herdr pane run "$pane" "$*" >/dev/null || echo "Warning: failed to run command in $pane" >&2
 }
 
-run_in_pane "$root_pane" "nvim ."
 run_in_pane "$agent_pane" "$assistant_cmd ."
+
+if [ "$inside_herdr" -eq 1 ]; then
+  # The calling pane becomes the editor, so the layout stays in this tab.
+  cd "$target_dir" || exit 1
+  exec nvim .
+fi
+
+run_in_pane "$root_pane" "nvim ."
 
 # If launched from outside Herdr, attach so the new tab is visible
 if [ "${HERDR_ENV:-}" != "1" ]; then
