@@ -111,12 +111,14 @@ quote() {
 
 if [ "$dry_run" -eq 1 ]; then
   if [ "$inside_herdr" -eq 1 ]; then
+    echo "[DRY-RUN] herdr pane rename $(quote "$HERDR_PANE_ID") $(quote "$target_dir")"
     echo "[DRY-RUN] herdr pane split $(quote "$HERDR_PANE_ID") --direction right --ratio 0.7 --cwd $(quote "$target_dir") --no-focus"
     echo "[DRY-RUN] herdr pane split $(quote "$HERDR_PANE_ID") --direction down --ratio 0.75 --cwd $(quote "$target_dir") --no-focus"
     echo "[DRY-RUN] herdr pane run <agent-pane> $(quote "$assistant_cmd .")"
     echo "[DRY-RUN] cd $(quote "$target_dir") && exec nvim ."
   else
     echo "[DRY-RUN] herdr tab create --workspace $ws_id --cwd $(quote "$target_dir") --label $(quote "$tab_name") --focus"
+    echo "[DRY-RUN] herdr pane rename <root-pane> $(quote "$target_dir")"
     echo "[DRY-RUN] herdr pane split <root-pane> --direction right --ratio 0.7 --cwd $(quote "$target_dir") --no-focus"
     echo "[DRY-RUN] herdr pane split <root-pane> --direction down --ratio 0.75 --cwd $(quote "$target_dir") --no-focus"
     echo "[DRY-RUN] herdr pane run <root-pane> 'nvim .'"
@@ -139,6 +141,11 @@ else
     exit 1
   fi
 fi
+
+# Name the editor pane after the project directory so it is identifiable
+# among other tabs and panes in Herdr.
+herdr pane rename "$root_pane" "$target_dir" >/dev/null ||
+  echo "Warning: failed to rename pane $root_pane" >&2
 
 agent_pane="$(
   herdr pane split "$root_pane" --direction right --ratio 0.7 --cwd "$target_dir" --no-focus |
