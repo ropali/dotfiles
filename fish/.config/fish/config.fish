@@ -14,3 +14,7 @@ alias sz "exec fish"
 
 # herdr-compose
 alias hc "herdr-compose"
+
+
+# Added by Antigravity CLI installer
+set -gx PATH "/home/ropali/.local/bin" $PATH

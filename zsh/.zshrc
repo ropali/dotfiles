@@ -53,9 +53,12 @@ if (( $+commands[starship] )); then
   eval "$(starship init zsh)"
 fi
 
-# Locale (also fixes tmux rendering issues on CachyOS)
-export LANG="${LANG:-en_US.UTF-8}"
-export LC_ALL="${LC_ALL:-en_US.UTF-8}"
+# Locale (also fixes tmux/btop rendering issues on CachyOS)
+# The system locale can be en_IN, which btop rejects; ensure a UTF-8 locale.
+if [[ "${LC_ALL:-${LC_CTYPE:-$LANG}}" != *[Uu][Tt][Ff]* ]]; then
+  export LANG=en_US.UTF-8
+  export LC_ALL=en_US.UTF-8
+fi
 
 # Aliases
 alias sz="source ~/.zshrc"
@@ -66,3 +69,13 @@ alias hc="herdr-compose"
 if [[ -o interactive ]] && (( $+commands[fastfetch] )); then
   fastfetch
 fi
+
+# VoiceStudio terminal command
+case ":$PATH:" in
+    *":$HOME/.local/bin:"*) ;;
+    *) export PATH="$HOME/.local/bin:$PATH" ;;
+esac
+
+
+# Added by Antigravity CLI installer
+export PATH="/home/ropali/.local/bin:$PATH"

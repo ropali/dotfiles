@@ -19,7 +19,7 @@ workspaces:
             direction: down
             size: 25%
             from: editor
-            command: make admin
+            command: make watch-admin
 
       - label: fe-watcher
         panes:
@@ -62,7 +62,7 @@ workspaces:
         panes:
           - name: opencode
             cwd: ~/Workspace/Content/
-            command: opencode .
+            command: agy --dangerously-skip-permissions
             focus: true
 
           - name: yazi
@@ -70,3 +70,7 @@ workspaces:
             size: 50%
             from: opencode
             command: yazi .
+
+      - label: cms
+        cwd: ~/Workspace/VideoSocialManager/  
+        command: ide .
